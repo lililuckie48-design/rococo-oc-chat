@@ -281,7 +281,28 @@
 
     .current-character strong { display: block; overflow: hidden; color: var(--rose-dark); font-size: 15px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
     .current-character small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
-    .chat-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+    .chat-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; flex: 0 0 auto; }
+
+    .selection-bar {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 7px;
+      padding: 7px 25px;
+      color: var(--muted);
+      border-bottom: 1px solid rgba(185,154,91,.16);
+      background: rgba(255,253,249,.58);
+      font-size: 10px;
+    }
+
+    .selection-bar label { display: flex; align-items: center; gap: 5px; color: var(--rose-dark); }
+    .selection-bar input, .message-check { accent-color: var(--rose); }
+    .selection-bar .btn { min-height: 27px; padding: 3px 9px; }
+    .selection-status { margin-left: auto; color: var(--sage); }
+    .message-delete { padding: 0 3px; color: var(--muted); border: 0; background: transparent; font-size: 10px; }
+    .message-delete:hover:not(:disabled) { color: #a05858; text-decoration: underline; }
+    .message-check { width: 13px; height: 13px; margin: 0; }
 
     .context-strip {
       flex: 0 0 auto;
@@ -545,7 +566,7 @@
         </section>
 
         <div class="privacy-note">
-          配置与角色卡仅存入 localStorage；对话只存在当前页面，刷新后消失，请及时导出。API 请求由浏览器直接发往服务商，服务商需允许跨域访问（CORS）。
+          配置、角色卡与对话仅保存在此浏览器的 localStorage，刷新或关闭后自动恢复，不会跨设备同步。清理网站数据会删除记录，重要剧情请下载 JSON 备份。API 请求由浏览器直接发往服务商，服务商需允许跨域访问（CORS）。
         </div>
       </aside>
 
@@ -561,7 +582,17 @@
           <div class="chat-actions">
             <button id="clearChat" class="btn small" type="button">清空对话</button>
             <button id="exportChat" class="btn small" type="button">导出文本</button>
+            <button id="backupChat" class="btn small" type="button" title="下载包含全部消息及 token 记录的 JSON 备份">备份 JSON</button>
+            <button id="importChat" class="btn small" type="button" title="导入 JSON 备份并替换当前对话">导入 JSON</button>
+            <input id="importFile" type="file" accept=".json,application/json" hidden>
           </div>
+        </div>
+        <div class="selection-bar" aria-label="消息选择工具">
+          <label><input id="selectAllMessages" type="checkbox">全选</label>
+          <button id="exportSelected" class="btn small" type="button" disabled>导出所选</button>
+          <button id="deleteSelected" class="btn small danger" type="button" disabled>删除所选</button>
+          <span id="selectionStatus">未选择消息</span>
+          <span id="saveStatus" class="selection-status" role="status">自动保存在此浏览器</span>
         </div>
         <div class="context-strip">
           <span id="contextStatus">本轮将携带最近 30 条消息</span>
@@ -613,6 +644,7 @@
       "use strict";
 
       const STORAGE_KEY = "rococo-oc-chat-settings-v1";
+      const CHAT_STORAGE_KEY = "rococo-oc-chat-history-v1";
       const $ = (id) => document.getElementById(id);
       const ids = [
         "apiBase", "apiKey", "rememberKey", "model", "cardSelect", "cardTitle",
@@ -655,6 +687,9 @@
       let stopRequested = false;
       let toastTimer = null;
       let streamRenderQueued = false;
+      let persistTimer = null;
+      let chatStorageFailed = false;
+      const selectedMessageIds = new Set();
 
       function loadSettings() {
         let saved;
@@ -709,6 +744,146 @@
         } catch (_) {
           showToast("浏览器未允许本地保存，本次修改仅在页面内有效");
         }
+      }
+
+      function normalizeMessages(rawMessages) {
+        const usedIds = new Set();
+        const normalized = [];
+        let discarded = 0;
+        let recovered = 0;
+        rawMessages.forEach((raw, index) => {
+          if (!raw || typeof raw !== "object" || !["user", "assistant"].includes(raw.role) || typeof raw.content !== "string") {
+            discarded += 1;
+            return;
+          }
+          let id = typeof raw.id === "string" && raw.id.trim() ? raw.id.trim() : `restored-${Date.now()}-${index}`;
+          if (usedIds.has(id)) id = `restored-${Date.now()}-${index}-${Math.random().toString(36).slice(2, 7)}`;
+          usedIds.add(id);
+          const date = new Date(raw.time);
+          const time = Number.isNaN(date.getTime()) ? new Date() : date;
+          let usage = null;
+          if (raw.usage && typeof raw.usage === "object" &&
+              Number.isFinite(raw.usage.input) && raw.usage.input >= 0 &&
+              Number.isFinite(raw.usage.output) && raw.usage.output >= 0) {
+            usage = {
+              input: raw.usage.input,
+              output: raw.usage.output,
+              exact: raw.usage.exact === true,
+              cumulativeAfter: Number.isFinite(raw.usage.cumulativeAfter) && raw.usage.cumulativeAfter >= 0 ? raw.usage.cumulativeAfter : 0,
+              interrupted: raw.usage.interrupted === true
+            };
+          }
+          if (raw.role === "assistant" && raw.content && !usage) {
+            usage = {
+              input: Number.isFinite(raw.pendingInput) && raw.pendingInput >= 0 ? raw.pendingInput : 0,
+              output: estimateTextTokens(raw.content),
+              exact: false,
+              cumulativeAfter: 0,
+              interrupted: true
+            };
+            recovered += 1;
+          }
+          if (raw.role === "assistant" && !raw.content && !usage) {
+            discarded += 1;
+            return;
+          }
+          normalized.push({
+            id,
+            role: raw.role,
+            content: raw.content,
+            speaker: typeof raw.speaker === "string" && raw.speaker.trim() ? raw.speaker : (raw.role === "user" ? "你" : "AI"),
+            cardTitle: typeof raw.cardTitle === "string" ? raw.cardTitle : "",
+            time,
+            usage
+          });
+        });
+        return { messages: normalized, discarded, recovered };
+      }
+
+      function chatPayload() {
+        return {
+          app: "rococo-oc-chat",
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          messages: messages.map((message) => ({
+            id: message.id,
+            role: message.role,
+            content: message.content,
+            speaker: message.speaker,
+            cardTitle: message.cardTitle,
+            time: message.time.toISOString(),
+            usage: message.usage,
+            ...(Number.isFinite(message.pendingInput) ? { pendingInput: message.pendingInput } : {})
+          }))
+        };
+      }
+
+      function persistChat() {
+        clearTimeout(persistTimer);
+        persistTimer = null;
+        try {
+          localStorage.setItem(CHAT_STORAGE_KEY, JSON.stringify(chatPayload()));
+          chatStorageFailed = false;
+          $("saveStatus").textContent = "自动保存在此浏览器";
+          return true;
+        } catch (_) {
+          const firstFailure = !chatStorageFailed;
+          chatStorageFailed = true;
+          $("saveStatus").textContent = "保存失败，请立即备份";
+          if (firstFailure) {
+            showError("对话保存失败", "浏览器存储空间不足或已禁用本地存储。当前对话暂时还在页面内，请立即下载 JSON 备份，不要直接关闭页面。");
+          }
+          return false;
+        }
+      }
+
+      function schedulePersistChat() {
+        if (persistTimer !== null) return;
+        persistTimer = setTimeout(persistChat, 400);
+      }
+
+      function loadChat() {
+        let raw;
+        try {
+          raw = localStorage.getItem(CHAT_STORAGE_KEY);
+          if (!raw) return;
+          const saved = JSON.parse(raw);
+          if (!saved || typeof saved !== "object" || !Array.isArray(saved.messages)) {
+            throw new Error("本地记录结构无效");
+          }
+          const restored = normalizeMessages(saved.messages);
+          messages = restored.messages;
+          recalculateTotals();
+          if (restored.discarded || restored.recovered) persistChat();
+          if (restored.recovered) showToast("已恢复上次未完成的回复，并标记为已中断");
+        } catch (_) {
+          showError("对话恢复失败", "浏览器中的聊天记录无法读取。你仍可清空对话或导入有效的 JSON 备份；API 配置未受影响。");
+        }
+      }
+
+      function calculateTotals(chatMessages) {
+        return chatMessages.reduce((totals, message) => {
+          if (message.usage) {
+            totals.input += message.usage.input;
+            totals.output += message.usage.output;
+            if (!message.usage.exact) totals.estimated = true;
+          }
+          return totals;
+        }, { input: 0, output: 0, estimated: false });
+      }
+
+      function recalculateTotals() {
+        totalInput = 0;
+        totalOutput = 0;
+        hasEstimatedUsage = false;
+        messages.forEach((message) => {
+          if (!message.usage) return;
+          totalInput += message.usage.input;
+          totalOutput += message.usage.output;
+          if (!message.usage.exact) hasEstimatedUsage = true;
+          message.usage.cumulativeAfter = totalInput + totalOutput;
+        });
+        updateTotals();
       }
 
       function activeCard() {
@@ -869,12 +1044,26 @@
 
           const meta = document.createElement("div");
           meta.className = "message-meta";
+          const check = document.createElement("input");
+          check.type = "checkbox";
+          check.className = "message-check";
+          check.dataset.id = message.id;
+          check.checked = selectedMessageIds.has(message.id);
+          check.disabled = isGenerating;
+          check.setAttribute("aria-label", `选择${message.speaker}的这条消息`);
           const speaker = document.createElement("span");
           speaker.className = "speaker";
           speaker.textContent = message.speaker;
           const time = document.createElement("time");
           time.textContent = message.time.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
-          meta.append(speaker, time);
+          const deleteButton = document.createElement("button");
+          deleteButton.type = "button";
+          deleteButton.className = "message-delete";
+          deleteButton.dataset.deleteId = message.id;
+          deleteButton.disabled = isGenerating;
+          deleteButton.textContent = "删除";
+          deleteButton.setAttribute("aria-label", `删除${message.speaker}的这条消息`);
+          meta.append(check, speaker, time, deleteButton);
 
           const bubble = document.createElement("div");
           bubble.className = "bubble";
@@ -890,10 +1079,31 @@
           messageList.append(article);
         });
         updateContextStatus();
+        updateSelectionUI();
         scrollToBottom();
       }
 
+      function updateSelectionUI() {
+        const validIds = new Set(messages.map((message) => message.id));
+        Array.from(selectedMessageIds).forEach((id) => {
+          if (!validIds.has(id)) selectedMessageIds.delete(id);
+        });
+        const selectedCount = selectedMessageIds.size;
+        const selectAll = $("selectAllMessages");
+        selectAll.disabled = isGenerating || !messages.length;
+        selectAll.checked = messages.length > 0 && selectedCount === messages.length;
+        selectAll.indeterminate = selectedCount > 0 && selectedCount < messages.length;
+        $("deleteSelected").disabled = isGenerating || selectedCount === 0;
+        $("exportSelected").disabled = selectedCount === 0;
+        $("importChat").disabled = isGenerating;
+        $("selectionStatus").textContent = selectedCount ? `已选 ${selectedCount} 条` : "未选择消息";
+        messageList.querySelectorAll(".message-check, .message-delete").forEach((control) => {
+          control.disabled = isGenerating;
+        });
+      }
+
       function updateStreamingMessage(message) {
+        if (message.usage) return;
         const article = messageList.querySelector(`[data-id="${message.id}"]`);
         if (!article) return;
         const bubble = article.querySelector(".bubble");
@@ -1002,6 +1212,7 @@
         if (typeof delta === "string" && delta) {
           assistant.content += delta;
           scheduleStreamingRender(assistant);
+          schedulePersistChat();
         }
       }
 
@@ -1053,19 +1264,17 @@
       function finalizeRound(assistant, exactUsage, interrupted = false) {
         const input = exactUsage?.input ?? assistant.pendingInput;
         const output = exactUsage?.output ?? estimateTextTokens(assistant.content);
-        totalInput += input;
-        totalOutput += output;
-        if (!exactUsage) hasEstimatedUsage = true;
         assistant.usage = {
           input,
           output,
           exact: Boolean(exactUsage),
-          cumulativeAfter: totalInput + totalOutput,
+          cumulativeAfter: 0,
           interrupted
         };
         delete assistant.pendingInput;
-        updateTotals();
+        recalculateTotals();
         renderMessages();
+        persistChat();
       }
 
       function setGenerating(value) {
@@ -1077,6 +1286,7 @@
         $("clearChat").disabled = value;
         el.cardSelect.disabled = value;
         updateCharacterDisplay();
+        updateSelectionUI();
       }
 
       async function sendMessage() {
@@ -1112,6 +1322,7 @@
         messages.push(assistant);
         renderMessages();
         setGenerating(true);
+        persistChat();
         abortController = new AbortController();
         stopRequested = false;
 
@@ -1162,6 +1373,7 @@
           } else {
             messages = messages.filter((message) => message.id !== assistant.id);
             renderMessages();
+            persistChat();
           }
           abortController = null;
           setGenerating(false);
@@ -1169,29 +1381,53 @@
         }
       }
 
+      function deleteMessages(ids) {
+        if (isGenerating) return;
+        const idsToDelete = new Set(ids.filter((id) => messages.some((message) => message.id === id)));
+        if (!idsToDelete.size) return;
+        if (!window.confirm(`确定删除 ${idsToDelete.size} 条消息吗？此操作无法撤销，建议先备份。`)) return;
+        messages = messages.filter((message) => !idsToDelete.has(message.id));
+        idsToDelete.forEach((id) => selectedMessageIds.delete(id));
+        recalculateTotals();
+        renderMessages();
+        const saved = persistChat();
+        showToast(saved ? `已删除 ${idsToDelete.size} 条消息` : "消息已从页面删除，但本地保存失败，请立即备份");
+      }
+
       function clearChat() {
         if (isGenerating || !messages.length) {
           if (!messages.length) showToast("对话已经是空的");
           return;
         }
-        if (!window.confirm("确定清空当前全部对话吗？此操作无法撤销，建议先导出文本。")) return;
+        if (!window.confirm("确定清空当前全部对话吗？此操作无法撤销，建议先备份 JSON。")) return;
         messages = [];
-        totalInput = 0;
-        totalOutput = 0;
-        hasEstimatedUsage = false;
+        selectedMessageIds.clear();
         hideError();
-        updateTotals();
+        recalculateTotals();
         renderMessages();
-        showToast("茶会记录已清空");
+        const saved = persistChat();
+        showToast(saved ? "茶会记录已清空" : "页面已清空，但本地保存失败，请检查浏览器存储设置");
       }
 
-      function exportChat() {
-        if (!messages.length) {
-          showToast("还没有可导出的对话");
+      function downloadBlob(blob, filename) {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = filename;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }
+
+      function exportChat(messagesToExport = messages) {
+        if (!Array.isArray(messagesToExport) || !messagesToExport.length) {
+          showToast(messages.length ? "请先选择要导出的消息" : "还没有可导出的对话");
           return;
         }
+        const isPartial = messagesToExport.length !== messages.length;
+        const totals = calculateTotals(messagesToExport);
         const lines = [
-          "缪斯茶会 · 对话导出",
+          `缪斯茶会 · ${isPartial ? `所选 ${messagesToExport.length} 条对话` : "全部对话"}导出`,
           `导出时间：${new Date().toLocaleString("zh-CN")}`,
           `角色卡：${el.cardTitle.value || "未命名"}`,
           `当前角色：${el.roleName.value || "未命名"}`,
@@ -1200,23 +1436,58 @@
           "========================================",
           ""
         ];
-        messages.forEach((message) => {
+        messagesToExport.forEach((message) => {
           lines.push(`[${message.time.toLocaleString("zh-CN")}] ${message.speaker}`);
           lines.push(message.content);
           if (message.usage) lines.push(`（${usageText(message)} tokens）`);
           lines.push("", "----------------------------------------", "");
         });
-        lines.push(`累计：输入 ${totalInput} · 输出 ${totalOutput} · 合计 ${totalInput + totalOutput} tokens${hasEstimatedUsage ? "（含估算）" : ""}`);
+        lines.push(`所选累计：输入 ${totals.input} · 输出 ${totals.output} · 合计 ${totals.input + totals.output} tokens${totals.estimated ? "（含估算）" : ""}`);
         const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/plain;charset=utf-8" });
-        const link = document.createElement("a");
         const date = new Date().toISOString().slice(0, 10);
-        link.href = URL.createObjectURL(blob);
-        link.download = `缪斯茶会-${el.cardTitle.value.trim() || "OC对话"}-${date}.txt`;
-        document.body.append(link);
-        link.click();
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
-        showToast("对话已导出为文本");
+        const suffix = isPartial ? `-所选${messagesToExport.length}条` : "";
+        downloadBlob(blob, `缪斯茶会-${el.cardTitle.value.trim() || "OC对话"}${suffix}-${date}.txt`);
+        showToast(`已导出 ${messagesToExport.length} 条对话`);
+      }
+
+      function backupChat() {
+        if (!messages.length) {
+          showToast("还没有可备份的对话");
+          return;
+        }
+        const blob = new Blob([JSON.stringify(chatPayload(), null, 2)], { type: "application/json;charset=utf-8" });
+        const timestamp = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
+        downloadBlob(blob, `缪斯茶会-完整备份-${timestamp}.json`);
+        showToast("完整 JSON 备份已下载，可用于之后导入");
+      }
+
+      async function importChatFile() {
+        const input = $("importFile");
+        const file = input.files?.[0];
+        if (!file || isGenerating) return;
+        try {
+          const data = JSON.parse(await file.text());
+          if (!data || data.app !== "rococo-oc-chat" || data.version !== 1 || !Array.isArray(data.messages)) {
+            throw new Error("请选择由本页面“备份 JSON”按钮下载的有效备份文件。");
+          }
+          const restored = normalizeMessages(data.messages);
+          if (data.messages.length > 0 && !restored.messages.length) {
+            throw new Error("备份中没有可识别的有效消息，当前对话未被修改。");
+          }
+          if (messages.length && !window.confirm(`导入将用备份中的 ${restored.messages.length} 条消息替换当前 ${messages.length} 条对话，且无法撤销。建议先备份当前对话。确定继续吗？`)) return;
+          messages = restored.messages;
+          selectedMessageIds.clear();
+          hideError();
+          recalculateTotals();
+          renderMessages();
+          const saved = persistChat();
+          const skipped = restored.discarded ? `，已跳过 ${restored.discarded} 条无效消息` : "";
+          showToast(saved ? `已导入 ${messages.length} 条消息${skipped}` : "已导入到页面，但本地保存失败，请立即重新备份");
+        } catch (error) {
+          showError("导入失败", error instanceof SyntaxError ? "文件不是有效的 JSON。请选择本页面下载的 JSON 备份，当前对话未被修改。" : error.message);
+        } finally {
+          input.value = "";
+        }
       }
 
       function insertFormat(format) {
@@ -1344,14 +1615,42 @@
         stopRequested = true;
         if (abortController) abortController.abort();
       });
+      messageList.addEventListener("change", (event) => {
+        const check = event.target.closest(".message-check");
+        if (!check || isGenerating) return;
+        if (check.checked) selectedMessageIds.add(check.dataset.id);
+        else selectedMessageIds.delete(check.dataset.id);
+        updateSelectionUI();
+      });
+      messageList.addEventListener("click", (event) => {
+        const button = event.target.closest(".message-delete");
+        if (button) deleteMessages([button.dataset.deleteId]);
+      });
+      $("selectAllMessages").addEventListener("change", () => {
+        if (isGenerating) return;
+        selectedMessageIds.clear();
+        if ($("selectAllMessages").checked) messages.forEach((message) => selectedMessageIds.add(message.id));
+        messageList.querySelectorAll(".message-check").forEach((check) => { check.checked = $("selectAllMessages").checked; });
+        updateSelectionUI();
+      });
+      $("deleteSelected").addEventListener("click", () => deleteMessages(Array.from(selectedMessageIds)));
+      $("exportSelected").addEventListener("click", () => exportChat(messages.filter((message) => selectedMessageIds.has(message.id))));
       $("clearChat").addEventListener("click", clearChat);
-      $("exportChat").addEventListener("click", exportChat);
+      $("exportChat").addEventListener("click", () => exportChat(messages));
+      $("backupChat").addEventListener("click", backupChat);
+      $("importChat").addEventListener("click", () => {
+        if (!isGenerating) $("importFile").click();
+      });
+      $("importFile").addEventListener("change", importChatFile);
       $("closeError").addEventListener("click", hideError);
+      window.addEventListener("beforeunload", persistChat);
+      window.addEventListener("pagehide", persistChat);
 
       loadSettings();
+      loadChat();
       updateTotals();
+      renderMessages();
       updateCharacterCount();
-      updateContextStatus();
     })();
   </script>
 </body>
