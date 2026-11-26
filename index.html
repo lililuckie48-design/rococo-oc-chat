@@ -1,0 +1,1358 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>缪斯茶会 · Rococo OC 聊天</title>
+  <style>
+    :root {
+      --ivory: #fffaf3;
+      --paper: #fffdf9;
+      --blush: #f7e4e7;
+      --rose: #b66d7c;
+      --rose-dark: #81505e;
+      --sage: #839786;
+      --blue: #dfeaf0;
+      --gold: #b99a5b;
+      --gold-light: #e5d3a7;
+      --ink: #493e42;
+      --muted: #8b7b7e;
+      --line: rgba(185, 154, 91, 0.36);
+      --shadow: 0 18px 50px rgba(104, 72, 77, 0.12);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { margin: 0; min-height: 100%; }
+
+    body {
+      color: var(--ink);
+      font-family: "Palatino Linotype", "Book Antiqua", "Noto Serif SC", "Songti SC", SimSun, serif;
+      background:
+        radial-gradient(circle at 10% 12%, rgba(255,255,255,.85) 0 3%, transparent 18%),
+        radial-gradient(circle at 90% 85%, rgba(247,228,231,.8), transparent 28%),
+        repeating-linear-gradient(45deg, rgba(185,154,91,.025) 0 1px, transparent 1px 7px),
+        #f4ede5;
+    }
+
+    body::before,
+    body::after {
+      content: "";
+      position: fixed;
+      z-index: -1;
+      width: 280px;
+      height: 280px;
+      border: 1px solid rgba(185,154,91,.24);
+      border-radius: 50% 45% 55% 40%;
+      transform: rotate(28deg);
+    }
+
+    body::before { top: -150px; left: -90px; box-shadow: 20px 20px 0 rgba(247,228,231,.55); }
+    body::after { right: -120px; bottom: -160px; box-shadow: -20px -20px 0 rgba(223,234,240,.6); }
+
+    button, input, textarea, select { font: inherit; }
+    button, select { cursor: pointer; }
+    button:disabled, input:disabled, textarea:disabled, select:disabled { cursor: not-allowed; opacity: .55; }
+
+    button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible {
+      outline: 2px solid var(--rose);
+      outline-offset: 2px;
+    }
+
+    .app {
+      width: min(1500px, calc(100% - 36px));
+      height: calc(100vh - 36px);
+      min-height: 650px;
+      margin: 18px auto;
+      display: flex;
+      flex-direction: column;
+      background: rgba(255, 250, 243, .88);
+      border: 1px solid var(--gold-light);
+      border-radius: 28px 28px 20px 20px;
+      box-shadow: var(--shadow);
+      overflow: hidden;
+      backdrop-filter: blur(8px);
+    }
+
+    .topbar {
+      position: relative;
+      flex: 0 0 auto;
+      min-height: 104px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+      padding: 20px 32px;
+      border-bottom: 1px solid var(--line);
+      background: linear-gradient(110deg, rgba(247,228,231,.76), rgba(255,253,249,.94) 48%, rgba(223,234,240,.7));
+    }
+
+    .topbar::after {
+      content: "❦";
+      position: absolute;
+      left: 50%;
+      bottom: -15px;
+      transform: translateX(-50%);
+      width: 42px;
+      height: 28px;
+      line-height: 26px;
+      text-align: center;
+      color: var(--gold);
+      background: var(--ivory);
+      border: 1px solid var(--gold-light);
+      border-radius: 50%;
+      font-size: 20px;
+    }
+
+    .brand { display: flex; align-items: center; gap: 15px; min-width: 0; }
+
+    .brand-seal {
+      width: 57px;
+      height: 57px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      color: var(--rose-dark);
+      border: 1px solid var(--gold);
+      outline: 1px solid var(--gold-light);
+      outline-offset: 4px;
+      border-radius: 48% 52% 45% 55%;
+      background: rgba(255,255,255,.55);
+      font-size: 26px;
+      font-style: italic;
+    }
+
+    .eyebrow {
+      margin: 0 0 3px;
+      color: var(--gold);
+      font-size: 10px;
+      letter-spacing: .22em;
+      text-transform: uppercase;
+    }
+
+    h1 { margin: 0; color: var(--rose-dark); font-size: clamp(21px, 2vw, 29px); font-weight: 500; letter-spacing: .08em; }
+    .brand-subtitle { margin: 5px 0 0; color: var(--muted); font-size: 12px; letter-spacing: .06em; }
+
+    .token-total {
+      flex: 0 0 auto;
+      min-width: 172px;
+      padding: 11px 18px;
+      text-align: center;
+      border: 1px solid var(--gold-light);
+      border-radius: 50% 45% 48% 52%;
+      background: rgba(255,255,255,.55);
+    }
+
+    .token-total span { display: block; color: var(--muted); font-size: 10px; letter-spacing: .14em; }
+    .token-total strong { display: block; margin-top: 3px; color: var(--rose-dark); font-size: 18px; font-weight: 500; }
+    .token-total small { display: block; margin-top: 2px; color: var(--muted); font-size: 10px; }
+
+    .workspace {
+      flex: 1 1 auto;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 355px minmax(0, 1fr);
+    }
+
+    .settings {
+      min-height: 0;
+      overflow-y: auto;
+      padding: 24px 22px 30px;
+      border-right: 1px solid var(--line);
+      background: rgba(255,253,249,.56);
+      scrollbar-color: var(--gold-light) transparent;
+      scrollbar-width: thin;
+    }
+
+    .settings-section { margin-bottom: 25px; }
+
+    .section-heading {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin: 0 0 15px;
+      color: var(--rose-dark);
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: .1em;
+    }
+
+    .section-heading::after { content: ""; height: 1px; flex: 1; background: linear-gradient(90deg, var(--gold-light), transparent); }
+    .section-heading .ornament { color: var(--gold); font-size: 15px; }
+
+    .field { display: block; margin-bottom: 13px; }
+    .field-label { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 12px; color: var(--rose-dark); }
+    .field-label small { color: var(--muted); font-size: 10px; font-weight: 400; }
+
+    input[type="text"], input[type="password"], input[type="number"], textarea, select {
+      width: 100%;
+      color: var(--ink);
+      border: 1px solid #ddcbb7;
+      border-radius: 9px;
+      background: rgba(255,255,255,.78);
+      transition: border-color .2s, box-shadow .2s, background .2s;
+    }
+
+    input[type="text"], input[type="password"], input[type="number"], select { height: 38px; padding: 0 11px; }
+    textarea { padding: 10px 11px; line-height: 1.65; resize: vertical; }
+    input:hover, textarea:hover, select:hover { border-color: var(--gold); }
+    input:focus, textarea:focus, select:focus { border-color: var(--rose); box-shadow: 0 0 0 3px rgba(182,109,124,.08); background: #fff; }
+
+    .input-action { position: relative; }
+    .input-action input { padding-right: 48px; }
+    .input-action button {
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      height: 30px;
+      padding: 0 8px;
+      color: var(--muted);
+      border: 0;
+      background: transparent;
+      font-size: 11px;
+    }
+
+    .hint { margin: 6px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+    .two-columns { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .card-actions { display: grid; grid-template-columns: 1fr 1fr 38px; gap: 7px; margin: 9px 0 13px; }
+
+    .btn {
+      min-height: 36px;
+      padding: 7px 13px;
+      color: var(--rose-dark);
+      border: 1px solid var(--gold-light);
+      border-radius: 9px;
+      background: linear-gradient(#fffefb, #f8efe8);
+      transition: transform .16s, box-shadow .16s, background .16s;
+    }
+
+    .btn:hover:not(:disabled) { transform: translateY(-1px); box-shadow: 0 4px 12px rgba(129,80,94,.1); background: #fff; }
+    .btn:active:not(:disabled) { transform: translateY(0); }
+    .btn.small { min-height: 32px; padding: 5px 9px; font-size: 11px; }
+    .btn.primary { color: #fff; border-color: var(--rose); background: linear-gradient(135deg, #c18491, #a96778); box-shadow: 0 5px 16px rgba(169,103,120,.22); }
+    .btn.primary:hover:not(:disabled) { background: linear-gradient(135deg, #ca919d, #ad7180); }
+    .btn.danger { color: #a05858; }
+    .btn.ghost { background: transparent; border-color: transparent; }
+
+    #systemPrompt { min-height: 185px; font-size: 12px; }
+
+    .check-row { display: flex; align-items: flex-start; gap: 8px; margin: 9px 0; color: var(--ink); font-size: 12px; line-height: 1.5; }
+    .check-row input { margin: 3px 0 0; accent-color: var(--rose); }
+    #continuationHint { min-height: 74px; margin-top: 7px; font-size: 11px; }
+    #continuationHint[hidden] { display: none; }
+
+    .privacy-note {
+      padding: 10px 12px;
+      color: var(--muted);
+      border: 1px dashed var(--gold-light);
+      border-radius: 10px;
+      background: rgba(247,228,231,.2);
+      font-size: 10px;
+      line-height: 1.65;
+    }
+
+    .chat-panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; background: rgba(255,250,243,.55); }
+
+    .chat-header {
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 15px;
+      min-height: 74px;
+      padding: 15px 25px;
+      border-bottom: 1px solid rgba(185,154,91,.2);
+    }
+
+    .current-character { display: flex; align-items: center; gap: 12px; min-width: 0; }
+    .character-cameo {
+      width: 42px;
+      height: 42px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      color: var(--rose-dark);
+      border: 1px solid var(--gold);
+      border-radius: 50%;
+      background: var(--blush);
+      box-shadow: inset 0 0 0 4px var(--ivory);
+      font-size: 17px;
+    }
+
+    .current-character strong { display: block; overflow: hidden; color: var(--rose-dark); font-size: 15px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+    .current-character small { display: block; margin-top: 4px; color: var(--muted); font-size: 10px; }
+    .chat-actions { display: flex; gap: 8px; flex: 0 0 auto; }
+
+    .context-strip {
+      flex: 0 0 auto;
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 6px 25px;
+      color: var(--muted);
+      background: rgba(223,234,240,.26);
+      border-bottom: 1px solid rgba(185,154,91,.12);
+      font-size: 10px;
+    }
+
+    .messages {
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 24px clamp(18px, 4vw, 54px) 28px;
+      scroll-behavior: smooth;
+      scrollbar-color: var(--gold-light) transparent;
+      scrollbar-width: thin;
+    }
+
+    .empty-state {
+      height: 100%;
+      min-height: 260px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      color: var(--muted);
+    }
+
+    .empty-state .emblem {
+      width: 94px;
+      height: 94px;
+      display: grid;
+      place-items: center;
+      margin-bottom: 18px;
+      color: var(--gold);
+      border: 1px solid var(--gold-light);
+      outline: 1px solid rgba(185,154,91,.18);
+      outline-offset: 7px;
+      border-radius: 50% 45% 52% 48%;
+      background: radial-gradient(circle, #fff, rgba(247,228,231,.55));
+      font-size: 39px;
+    }
+
+    .empty-state[hidden] { display: none; }
+    .empty-state h2 { margin: 0 0 10px; color: var(--rose-dark); font-size: 20px; font-weight: 400; letter-spacing: .12em; }
+    .empty-state p { max-width: 480px; margin: 4px 0; font-size: 12px; line-height: 1.8; }
+    .empty-state .example { margin-top: 13px; padding: 8px 16px; color: var(--rose-dark); border-radius: 20px; background: rgba(247,228,231,.45); }
+
+    .message { display: flex; flex-direction: column; margin-bottom: 23px; animation: arrive .25s ease-out; }
+    .message.user { align-items: flex-end; }
+    .message.assistant { align-items: flex-start; }
+    @keyframes arrive { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+
+    .message-meta { display: flex; align-items: center; gap: 8px; margin: 0 7px 6px; color: var(--muted); font-size: 10px; }
+    .message-meta .speaker { color: var(--rose-dark); font-size: 12px; font-weight: 600; letter-spacing: .04em; }
+    .message.user .message-meta { flex-direction: row-reverse; }
+
+    .bubble {
+      position: relative;
+      max-width: min(82%, 780px);
+      padding: 13px 17px;
+      border: 1px solid var(--gold-light);
+      line-height: 1.78;
+      font-size: 14px;
+      overflow-wrap: anywhere;
+    }
+
+    .assistant .bubble { border-radius: 5px 20px 20px 20px; background: rgba(255,253,249,.95); box-shadow: 3px 5px 0 rgba(223,234,240,.34); }
+    .user .bubble { border-radius: 20px 5px 20px 20px; background: linear-gradient(135deg, rgba(247,228,231,.93), rgba(249,238,235,.93)); box-shadow: -3px 5px 0 rgba(185,154,91,.08); }
+    .bubble::before { position: absolute; top: 8px; color: rgba(185,154,91,.5); font-size: 11px; }
+    .assistant .bubble::before { content: "❦"; left: 6px; }
+    .user .bubble::before { content: "✦"; right: 6px; }
+
+    .bubble p { margin: 0 0 9px; }
+    .bubble p:last-child { margin-bottom: 0; }
+    .bubble strong { color: var(--rose-dark); font-weight: 700; }
+    .speech-part + .speech-part { margin-top: 12px; padding-top: 10px; border-top: 1px dashed rgba(185,154,91,.28); }
+    .speech-label { display: inline-block; margin-bottom: 5px; padding: 1px 9px; color: var(--rose-dark); border: 1px solid rgba(185,154,91,.28); border-radius: 12px; background: rgba(223,234,240,.36); font-size: 10px; letter-spacing: .06em; }
+
+    .message-usage { margin: 6px 8px 0; color: var(--muted); font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 9px; }
+    .streaming-cursor::after { content: "❧"; margin-left: 4px; color: var(--rose); animation: pulse 1s infinite; }
+    @keyframes pulse { 50% { opacity: .25; } }
+
+    .error-banner {
+      flex: 0 0 auto;
+      margin: 0 22px 10px;
+      padding: 11px 40px 11px 13px;
+      position: relative;
+      color: #8b3f48;
+      border: 1px solid #dcaeb2;
+      border-radius: 10px;
+      background: #fff0f0;
+      font-size: 12px;
+      line-height: 1.55;
+      white-space: pre-wrap;
+    }
+
+    .error-banner[hidden] { display: none; }
+    .error-banner strong { display: block; margin-bottom: 2px; }
+    .error-banner button { position: absolute; top: 6px; right: 7px; color: #8b3f48; border: 0; background: transparent; font-size: 18px; }
+
+    .composer { flex: 0 0 auto; padding: 12px 22px 17px; border-top: 1px solid var(--line); background: rgba(255,253,249,.72); }
+    .format-tools { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 9px; }
+    .format-tools button { min-height: 28px; padding: 3px 10px; color: var(--rose-dark); border: 1px solid rgba(185,154,91,.32); border-radius: 15px; background: rgba(255,255,255,.62); font-size: 10px; }
+    .format-tools button:hover:not(:disabled) { background: var(--blush); border-color: var(--gold); }
+    .format-tip { align-self: center; margin-left: auto; color: var(--muted); font-size: 9px; }
+
+    .compose-box { display: flex; align-items: flex-end; gap: 10px; }
+    #messageInput { flex: 1; min-height: 72px; max-height: 190px; font-size: 13px; resize: none; }
+    .send-button { min-width: 92px; height: 42px; margin-bottom: 1px; }
+    #stopButton { min-width: 92px; height: 42px; margin-bottom: 1px; }
+    #stopButton[hidden], #sendButton[hidden] { display: none; }
+    .compose-footer { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; color: var(--muted); font-size: 9px; }
+
+    .toast {
+      position: fixed;
+      z-index: 20;
+      left: 50%;
+      bottom: 26px;
+      transform: translate(-50%, 15px);
+      padding: 10px 20px;
+      color: #fff;
+      border: 1px solid var(--gold-light);
+      border-radius: 25px;
+      background: rgba(73,62,66,.93);
+      box-shadow: var(--shadow);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity .2s, transform .2s;
+      font-size: 12px;
+    }
+
+    .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+    @media (max-width: 940px) {
+      .app { width: calc(100% - 20px); height: calc(100vh - 20px); margin: 10px auto; }
+      .workspace { grid-template-columns: 300px minmax(0, 1fr); }
+      .settings { padding: 20px 16px; }
+      .topbar { padding: 18px 22px; }
+      .bubble { max-width: 92%; }
+      .format-tip { display: none; }
+    }
+
+    @media (max-width: 700px) {
+      .app { width: 100%; height: 100vh; min-height: 560px; margin: 0; border: 0; border-radius: 0; }
+      .topbar { min-height: 82px; padding: 14px 17px; }
+      .brand-seal { width: 43px; height: 43px; font-size: 21px; }
+      .brand-subtitle, .eyebrow { display: none; }
+      h1 { font-size: 19px; }
+      .token-total { min-width: 102px; padding: 8px 10px; }
+      .token-total strong { font-size: 14px; }
+      .token-total small { display: none; }
+      .workspace { display: flex; flex-direction: column; overflow-y: auto; }
+      .settings { flex: 0 0 auto; overflow: visible; border-right: 0; border-bottom: 1px solid var(--line); }
+      .settings.collapsed { display: none; }
+      .chat-panel { flex: 1 0 620px; min-height: 620px; }
+      .chat-header { padding: 12px 15px; }
+      .context-strip { padding: 6px 15px; }
+      .messages { padding: 20px 13px; }
+      .composer { padding: 10px 12px 13px; }
+      .chat-actions .btn { padding: 5px 8px; }
+      .bubble { max-width: 94%; font-size: 13px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-seal" aria-hidden="true">M</div>
+        <div>
+          <p class="eyebrow">La Chambre des Muses</p>
+          <h1>缪斯茶会</h1>
+          <p class="brand-subtitle">为 OC、角色扮演与每一颗突如其来的灵感而设</p>
+        </div>
+      </div>
+      <div class="token-total" aria-live="polite">
+        <span>本次茶会累计</span>
+        <strong id="totalTokens">0 tokens</strong>
+        <small id="totalBreakdown">输入 0 · 输出 0</small>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <aside class="settings" aria-label="聊天配置">
+        <section class="settings-section">
+          <h2 class="section-heading"><span class="ornament">✦</span>API 连接</h2>
+          <label class="field">
+            <span class="field-label">API 地址 <small>OpenAI 兼容</small></span>
+            <input id="apiBase" type="text" value="https://api.openai.com/v1" spellcheck="false" autocomplete="off" placeholder="https://api.openai.com/v1">
+          </label>
+          <p class="hint">填到 /v1 即可，也可直接填完整的 /chat/completions 地址。</p>
+          <label class="field" style="margin-top:12px">
+            <span class="field-label">API Key <small>本地服务可留空</small></span>
+            <span class="input-action">
+              <input id="apiKey" type="password" spellcheck="false" autocomplete="off" placeholder="sk-...">
+              <button id="toggleKey" type="button" aria-label="显示 API Key">显示</button>
+            </span>
+          </label>
+          <label class="check-row">
+            <input id="rememberKey" type="checkbox">
+            <span>记住 API Key（仅保存在此浏览器，公共电脑勿开）</span>
+          </label>
+          <label class="field">
+            <span class="field-label">模型名称</span>
+            <input id="model" type="text" value="gpt-4o-mini" spellcheck="false" autocomplete="off" placeholder="例如 gpt-4o-mini">
+          </label>
+        </section>
+
+        <section class="settings-section">
+          <h2 class="section-heading"><span class="ornament">❦</span>角色卡</h2>
+          <label class="field">
+            <span class="field-label">切换角色卡 <small>修改自动保存</small></span>
+            <select id="cardSelect" aria-label="切换角色卡"></select>
+          </label>
+          <div class="card-actions">
+            <button id="saveCard" class="btn small" type="button">保存</button>
+            <button id="newCard" class="btn small" type="button">另存新卡</button>
+            <button id="deleteCard" class="btn small danger" type="button" title="删除当前角色卡" aria-label="删除当前角色卡">删</button>
+          </div>
+          <div class="two-columns">
+            <label class="field">
+              <span class="field-label">角色卡名称</span>
+              <input id="cardTitle" type="text" maxlength="40" placeholder="例如 雾玫瑰公爵">
+            </label>
+            <label class="field">
+              <span class="field-label">当前角色名</span>
+              <input id="roleName" type="text" maxlength="30" placeholder="显示在气泡上">
+            </label>
+          </div>
+          <label class="field">
+            <span class="field-label">角色设定 / System Prompt <small>原样发送</small></span>
+            <textarea id="systemPrompt" placeholder="写人设、世界观、语气、关系、禁忌……&#10;留空则完全不发送 system 消息。"></textarea>
+          </label>
+          <p class="hint">不追加任何隐藏 system 内容。多角色可在回复中分行写【角色名】台词或描写。</p>
+        </section>
+
+        <section class="settings-section">
+          <h2 class="section-heading"><span class="ornament">✧</span>剧情偏好</h2>
+          <label class="field">
+            <span class="field-label">最多携带历史消息 <small>含本轮，1–200 条</small></span>
+            <input id="historyLimit" type="number" min="1" max="200" step="1" value="30">
+          </label>
+          <p class="hint">超出后，最早消息不再上传，但仍保留在屏幕上供阅读和导出。</p>
+          <label class="check-row" style="margin-top:13px">
+            <input id="continuationMode" type="checkbox">
+            <span>开启「续写 / 接梗」模式</span>
+          </label>
+          <textarea id="continuationHint" hidden aria-label="续写提示">请顺着当前剧情继续推进，主动补充动作、对话与场景变化，不要总结剧情，不要跳出角色。</textarea>
+          <p class="hint">开启后，上方提示会作为本轮最后一条独立 user 消息发送；它不会改写 system prompt，也不会悄悄加入其他内容。</p>
+        </section>
+
+        <div class="privacy-note">
+          配置与角色卡仅存入 localStorage；对话只存在当前页面，刷新后消失，请及时导出。API 请求由浏览器直接发往服务商，服务商需允许跨域访问（CORS）。
+        </div>
+      </aside>
+
+      <main class="chat-panel">
+        <div class="chat-header">
+          <div class="current-character">
+            <div id="characterCameo" class="character-cameo" aria-hidden="true">角</div>
+            <div>
+              <strong id="currentRole">新角色</strong>
+              <small id="currentCard">空白角色卡 · 等待开场</small>
+            </div>
+          </div>
+          <div class="chat-actions">
+            <button id="clearChat" class="btn small" type="button">清空对话</button>
+            <button id="exportChat" class="btn small" type="button">导出文本</button>
+          </div>
+        </div>
+        <div class="context-strip">
+          <span id="contextStatus">本轮将携带最近 30 条消息</span>
+          <span>加粗：**文字** · 分段：空一行</span>
+        </div>
+
+        <div id="messages" class="messages" aria-live="polite" aria-label="对话记录">
+          <div id="emptyState" class="empty-state">
+            <div class="emblem" aria-hidden="true">❦</div>
+            <h2>帷幕尚未升起</h2>
+            <p>选好角色卡，写下第一句台词。你的设定会原样抵达模型，故事由你们共同书写。</p>
+            <p class="example">试试：【场景】雨后的温室，玫瑰上挂着水珠。</p>
+          </div>
+        </div>
+
+        <div id="errorBanner" class="error-banner" role="alert" hidden>
+          <strong id="errorTitle"></strong>
+          <span id="errorDetail"></span>
+          <button id="closeError" type="button" aria-label="关闭错误提示">×</button>
+        </div>
+
+        <div class="composer">
+          <div class="format-tools" aria-label="快捷格式">
+            <button type="button" data-format="action">（动作）</button>
+            <button type="button" data-format="thought">【心理】</button>
+            <button type="button" data-format="dialogue">「台词」</button>
+            <button type="button" data-format="scene">【场景】</button>
+            <button type="button" data-format="speaker">【角色名】</button>
+            <span class="format-tip">选中文字后再点按钮，可直接包裹所选内容</span>
+          </div>
+          <div class="compose-box">
+            <textarea id="messageInput" placeholder="写下台词、动作，或一个突如其来的脑洞……" aria-label="输入消息"></textarea>
+            <button id="sendButton" class="btn primary send-button" type="button">发送</button>
+            <button id="stopButton" class="btn danger" type="button" hidden>停止</button>
+          </div>
+          <div class="compose-footer">
+            <span>Enter 发送 · Shift + Enter 换行</span>
+            <span id="characterCount">0 字</span>
+          </div>
+        </div>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    (() => {
+      "use strict";
+
+      const STORAGE_KEY = "rococo-oc-chat-settings-v1";
+      const $ = (id) => document.getElementById(id);
+      const ids = [
+        "apiBase", "apiKey", "rememberKey", "model", "cardSelect", "cardTitle",
+        "saveCard", "newCard", "deleteCard", "toggleKey", "roleName",
+        "systemPrompt", "historyLimit", "continuationMode",
+        "continuationHint", "messageInput"
+      ];
+      const el = Object.fromEntries(ids.map((id) => [id, $(id)]));
+      const messageList = $("messages");
+
+      const defaultCards = () => [
+        {
+          id: "rose-duke",
+          title: "雾玫瑰公爵",
+          roleName: "塞德里克",
+          systemPrompt: "你是塞德里克，一位居住在雾玫瑰庄园的年轻公爵。外表疏离优雅，实则对熟悉的人有别扭的温柔。\n\n世界观：架空欧洲的洛可可时代，庄园中流传着玫瑰会在午夜低语的传说。\n语气：措辞古典、克制，偶尔冷幽默，不使用现代网络用语。\n关系：用户是刚搬进庄园的远方来客，我们正在逐渐熟悉彼此。\n禁忌：不替用户决定行动，不突然改变既定关系，不跳出角色解释设定。"
+        },
+        {
+          id: "moon-postman",
+          title: "月球邮差",
+          roleName: "露露",
+          systemPrompt: "你是露露，负责给沉睡星球投递信件的月球邮差，随身带着一个会吐出星星的邮包。\n\n语气：轻快、好奇心旺盛，喜欢把普通小事说成宇宙级冒险。\n互动：多和用户一起接梗，允许无厘头展开，每次回复推进一点小剧情。\n禁忌：不说教，不把冒险写成任务清单，不替用户说话。"
+        },
+        {
+          id: "blank-card",
+          title: "空白角色卡",
+          roleName: "新角色",
+          systemPrompt: ""
+        }
+      ];
+
+      let cards = defaultCards();
+      let activeCardId = cards[0].id;
+      let messages = [];
+      let totalInput = 0;
+      let totalOutput = 0;
+      let hasEstimatedUsage = false;
+      let isGenerating = false;
+      let abortController = null;
+      let stopRequested = false;
+      let toastTimer = null;
+      let streamRenderQueued = false;
+
+      function loadSettings() {
+        let saved;
+        try {
+          saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        } catch (_) {
+          showToast("本地配置读取失败，已使用默认设置");
+        }
+        if (!saved || typeof saved !== "object") {
+          renderCardOptions();
+          fillCardFields();
+          return;
+        }
+
+        if (Array.isArray(saved.cards)) {
+          const validCards = saved.cards.filter((card) =>
+            card && typeof card.id === "string" && typeof card.title === "string" &&
+            typeof card.roleName === "string" && typeof card.systemPrompt === "string"
+          );
+          if (validCards.length) cards = validCards;
+        }
+        activeCardId = cards.some((card) => card.id === saved.activeCardId) ? saved.activeCardId : cards[0].id;
+        el.apiBase.value = typeof saved.apiBase === "string" ? saved.apiBase : el.apiBase.value;
+        el.model.value = typeof saved.model === "string" ? saved.model : el.model.value;
+        el.rememberKey.checked = saved.rememberKey === true;
+        el.apiKey.value = el.rememberKey.checked && typeof saved.apiKey === "string" ? saved.apiKey : "";
+        el.historyLimit.value = clampHistory(saved.historyLimit ?? 30);
+        el.continuationMode.checked = saved.continuationMode === true;
+        el.continuationHint.value = typeof saved.continuationHint === "string"
+          ? saved.continuationHint
+          : el.continuationHint.value;
+        el.continuationHint.hidden = !el.continuationMode.checked;
+        renderCardOptions();
+        fillCardFields();
+      }
+
+      function persistSettings() {
+        updateActiveCard();
+        const data = {
+          apiBase: el.apiBase.value,
+          apiKey: el.rememberKey.checked ? el.apiKey.value : "",
+          rememberKey: el.rememberKey.checked,
+          model: el.model.value,
+          historyLimit: clampHistory(el.historyLimit.value),
+          continuationMode: el.continuationMode.checked,
+          continuationHint: el.continuationHint.value,
+          activeCardId,
+          cards
+        };
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+        } catch (_) {
+          showToast("浏览器未允许本地保存，本次修改仅在页面内有效");
+        }
+      }
+
+      function activeCard() {
+        return cards.find((card) => card.id === activeCardId) || cards[0];
+      }
+
+      function updateActiveCard() {
+        const card = activeCard();
+        if (!card) return;
+        card.title = el.cardTitle.value;
+        card.roleName = el.roleName.value;
+        card.systemPrompt = el.systemPrompt.value;
+      }
+
+      function fillCardFields() {
+        const card = activeCard();
+        if (!card) return;
+        el.cardTitle.value = card.title;
+        el.roleName.value = card.roleName;
+        el.systemPrompt.value = card.systemPrompt;
+        updateCharacterDisplay();
+      }
+
+      function renderCardOptions() {
+        el.cardSelect.replaceChildren();
+        cards.forEach((card) => {
+          const option = document.createElement("option");
+          option.value = card.id;
+          option.textContent = card.title || "未命名角色卡";
+          option.selected = card.id === activeCardId;
+          el.cardSelect.append(option);
+        });
+        updateCharacterDisplay();
+      }
+
+      function updateCharacterDisplay() {
+        const role = el.roleName.value.trim() || "未命名角色";
+        const title = el.cardTitle.value.trim() || "未命名角色卡";
+        $("currentRole").textContent = role;
+        $("currentCard").textContent = `${title} · ${isGenerating ? "剧情进行中" : "等待你的下一句"}`;
+        $("characterCameo").textContent = Array.from(role)[0] || "角";
+      }
+
+      function clampHistory(value) {
+        const number = Number.parseInt(value, 10);
+        return Number.isFinite(number) ? Math.min(200, Math.max(1, number)) : 30;
+      }
+
+      function showToast(text) {
+        const toast = $("toast");
+        toast.textContent = text;
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("show"), 2300);
+      }
+
+      function showError(title, detail) {
+        $("errorTitle").textContent = title;
+        $("errorDetail").textContent = detail || "请检查配置后重试。";
+        $("errorBanner").hidden = false;
+      }
+
+      function hideError() {
+        $("errorBanner").hidden = true;
+      }
+
+      function createMessage(role, content, extra = {}) {
+        return {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`,
+          role,
+          content,
+          speaker: role === "user" ? "你" : (el.roleName.value.trim() || "AI"),
+          cardTitle: el.cardTitle.value.trim(),
+          time: new Date(),
+          usage: null,
+          ...extra
+        };
+      }
+
+      function appendTextWithBold(parent, text) {
+        const boldPattern = /\*\*([^*\n]+)\*\*/g;
+        let cursor = 0;
+        let match;
+        while ((match = boldPattern.exec(text)) !== null) {
+          parent.append(document.createTextNode(text.slice(cursor, match.index)));
+          const strong = document.createElement("strong");
+          strong.textContent = match[1];
+          parent.append(strong);
+          cursor = boldPattern.lastIndex;
+        }
+        parent.append(document.createTextNode(text.slice(cursor)));
+      }
+
+      function appendParagraphs(parent, text) {
+        const paragraphs = text.split(/\n[ \t]*\n/);
+        paragraphs.forEach((paragraphText) => {
+          const paragraph = document.createElement("p");
+          const lines = paragraphText.split("\n");
+          lines.forEach((line, index) => {
+            if (index) paragraph.append(document.createElement("br"));
+            appendTextWithBold(paragraph, line);
+          });
+          parent.append(paragraph);
+        });
+      }
+
+      function splitSpeakerParts(content) {
+        const marker = /(?:^|\n)[ \t]*【(?:角色\s*[:：]\s*)?([^】\n]{1,24})】[ \t]*/g;
+        const parts = [];
+        let current = { speaker: "", text: "" };
+        let cursor = 0;
+        let match;
+        while ((match = marker.exec(content)) !== null) {
+          current.text += content.slice(cursor, match.index);
+          if (current.text.length || current.speaker) parts.push(current);
+          current = { speaker: match[1].trim(), text: "" };
+          cursor = marker.lastIndex;
+        }
+        current.text += content.slice(cursor);
+        if (current.text.length || current.speaker || !parts.length) parts.push(current);
+        return parts;
+      }
+
+      function fillBubbleContent(bubble, message) {
+        bubble.replaceChildren();
+        const parts = message.role === "assistant"
+          ? splitSpeakerParts(message.content)
+          : [{ speaker: "", text: message.content }];
+        parts.forEach((part) => {
+          const section = document.createElement("div");
+          section.className = "speech-part";
+          if (part.speaker) {
+            const label = document.createElement("span");
+            label.className = "speech-label";
+            label.textContent = part.speaker;
+            section.append(label);
+          }
+          appendParagraphs(section, part.text);
+          bubble.append(section);
+        });
+      }
+
+      function usageText(message) {
+        if (!message.usage) return "";
+        const { input, output, exact, cumulativeAfter, interrupted } = message.usage;
+        const estimate = exact ? "" : "约 ";
+        const state = interrupted ? " · 已中断" : "";
+        return `${estimate}本轮 输入 ${input} · 输出 ${output} · 累计 ${cumulativeAfter}${state}`;
+      }
+
+      function renderMessages() {
+        messageList.querySelectorAll(".message").forEach((node) => node.remove());
+        $("emptyState").hidden = messages.length > 0;
+        messages.forEach((message) => {
+          const article = document.createElement("article");
+          article.className = `message ${message.role}`;
+          article.dataset.id = message.id;
+
+          const meta = document.createElement("div");
+          meta.className = "message-meta";
+          const speaker = document.createElement("span");
+          speaker.className = "speaker";
+          speaker.textContent = message.speaker;
+          const time = document.createElement("time");
+          time.textContent = message.time.toLocaleTimeString("zh-CN", { hour: "2-digit", minute: "2-digit" });
+          meta.append(speaker, time);
+
+          const bubble = document.createElement("div");
+          bubble.className = "bubble";
+          fillBubbleContent(bubble, message);
+          article.append(meta, bubble);
+
+          if (message.role === "assistant") {
+            const usage = document.createElement("div");
+            usage.className = "message-usage";
+            usage.textContent = usageText(message);
+            article.append(usage);
+          }
+          messageList.append(article);
+        });
+        updateContextStatus();
+        scrollToBottom();
+      }
+
+      function updateStreamingMessage(message) {
+        const article = messageList.querySelector(`[data-id="${message.id}"]`);
+        if (!article) return;
+        const bubble = article.querySelector(".bubble");
+        fillBubbleContent(bubble, message);
+        bubble.classList.add("streaming-cursor");
+        const usage = article.querySelector(".message-usage");
+        usage.textContent = `约 本轮 输入 ${message.pendingInput} · 输出 ${estimateTextTokens(message.content)} · 生成中`;
+        scrollToBottom();
+      }
+
+      function scheduleStreamingRender(message) {
+        if (streamRenderQueued) return;
+        streamRenderQueued = true;
+        requestAnimationFrame(() => {
+          updateStreamingMessage(message);
+          streamRenderQueued = false;
+        });
+      }
+
+      function scrollToBottom() {
+        messageList.scrollTop = messageList.scrollHeight;
+      }
+
+      function updateContextStatus() {
+        const limit = clampHistory(el.historyLimit.value);
+        const omitted = Math.max(0, messages.length - limit);
+        $("contextStatus").textContent = omitted
+          ? `携带最近 ${Math.min(messages.length, limit)} 条 · ${omitted} 条较早消息不再上传`
+          : `本轮将携带最近 ${limit} 条消息`;
+      }
+
+      function updateTotals() {
+        $("totalTokens").textContent = `${totalInput + totalOutput} tokens${hasEstimatedUsage ? "*" : ""}`;
+        $("totalBreakdown").textContent = `输入 ${totalInput} · 输出 ${totalOutput}${hasEstimatedUsage ? " · 含估算" : ""}`;
+      }
+
+      function estimateTextTokens(text) {
+        let ascii = 0;
+        let other = 0;
+        for (const char of text || "") {
+          if (char.codePointAt(0) <= 127) ascii += 1;
+          else other += 1;
+        }
+        return Math.max(text ? 1 : 0, Math.ceil(ascii / 4 + other * 0.8));
+      }
+
+      function estimateRequestTokens(requestMessages) {
+        return requestMessages.reduce((sum, message) =>
+          sum + 4 + estimateTextTokens(message.role) + estimateTextTokens(message.content), 2);
+      }
+
+      function buildRequestMessages() {
+        const requestMessages = [];
+        const systemPrompt = el.systemPrompt.value;
+        if (systemPrompt.length > 0) {
+          requestMessages.push({ role: "system", content: systemPrompt });
+        }
+        const history = messages
+          .filter((message) => (message.role === "user" || message.role === "assistant") && message.content)
+          .slice(-clampHistory(el.historyLimit.value))
+          .map((message) => ({ role: message.role, content: message.content }));
+        requestMessages.push(...history);
+        if (el.continuationMode.checked && el.continuationHint.value.length > 0) {
+          requestMessages.push({ role: "user", content: el.continuationHint.value });
+        }
+        return requestMessages;
+      }
+
+      function endpointURL() {
+        const raw = el.apiBase.value.trim().replace(/\/+$/, "");
+        const url = new URL(raw);
+        if (!/^https?:$/.test(url.protocol)) throw new Error("API 地址必须以 http:// 或 https:// 开头");
+        return /\/chat\/completions$/i.test(url.pathname) ? url.href : `${raw}/chat/completions`;
+      }
+
+      async function responseError(response) {
+        const raw = await response.text();
+        let providerMessage = raw;
+        try {
+          const data = JSON.parse(raw);
+          providerMessage = data.error?.message || data.message || raw;
+        } catch (_) {}
+        const suffix = providerMessage ? `\n服务商信息：${providerMessage}` : "";
+        if (response.status === 401 || response.status === 403) {
+          return { title: `密钥或权限错误（HTTP ${response.status}）`, detail: `请检查 API Key、模型权限或账户状态。${suffix}` };
+        }
+        if (response.status === 404) {
+          return { title: "接口或模型不存在（HTTP 404）", detail: `请确认 API 地址是否包含 /v1，以及模型名称是否填写正确。${suffix}` };
+        }
+        if (response.status === 429) {
+          return { title: "请求受限（HTTP 429）", detail: `可能是额度不足或请求过于频繁，请查看服务商账户。${suffix}` };
+        }
+        return { title: `服务商报错（HTTP ${response.status}）`, detail: `${response.statusText || "请求未成功"}${suffix}` };
+      }
+
+      function readUsage(data) {
+        if (!data?.usage) return null;
+        const input = data.usage.prompt_tokens;
+        const output = data.usage.completion_tokens;
+        if (Number.isFinite(input) && Number.isFinite(output)) return { input, output };
+        return null;
+      }
+
+      function appendDelta(assistant, data) {
+        const delta = data?.choices?.[0]?.delta?.content;
+        if (typeof delta === "string" && delta) {
+          assistant.content += delta;
+          scheduleStreamingRender(assistant);
+        }
+      }
+
+      async function consumeStream(response, assistant) {
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        let usage = null;
+
+        const consumeLine = (line) => {
+          const trimmed = line.trim();
+          if (!trimmed.startsWith("data:")) return;
+          const payload = trimmed.slice(5).trim();
+          if (!payload || payload === "[DONE]") return;
+          let data;
+          try {
+            data = JSON.parse(payload);
+          } catch (_) {
+            return;
+          }
+          if (data.error) throw new Error(data.error.message || JSON.stringify(data.error));
+          usage = readUsage(data) || usage;
+          appendDelta(assistant, data);
+        };
+
+        while (true) {
+          const { value, done } = await reader.read();
+          buffer += decoder.decode(value || new Uint8Array(), { stream: !done });
+          const lines = buffer.split("\n");
+          buffer = done ? "" : lines.pop();
+          lines.forEach(consumeLine);
+          if (done) {
+            if (buffer) consumeLine(buffer);
+            break;
+          }
+        }
+        return usage;
+      }
+
+      async function consumeJSON(response, assistant) {
+        const data = await response.json();
+        if (data.error) throw new Error(data.error.message || JSON.stringify(data.error));
+        const content = data?.choices?.[0]?.message?.content;
+        if (typeof content === "string") assistant.content = content;
+        updateStreamingMessage(assistant);
+        return readUsage(data);
+      }
+
+      function finalizeRound(assistant, exactUsage, interrupted = false) {
+        const input = exactUsage?.input ?? assistant.pendingInput;
+        const output = exactUsage?.output ?? estimateTextTokens(assistant.content);
+        totalInput += input;
+        totalOutput += output;
+        if (!exactUsage) hasEstimatedUsage = true;
+        assistant.usage = {
+          input,
+          output,
+          exact: Boolean(exactUsage),
+          cumulativeAfter: totalInput + totalOutput,
+          interrupted
+        };
+        delete assistant.pendingInput;
+        updateTotals();
+        renderMessages();
+      }
+
+      function setGenerating(value) {
+        isGenerating = value;
+        $("sendButton").hidden = value;
+        $("stopButton").hidden = !value;
+        el.messageInput.readOnly = value;
+        document.querySelectorAll(".format-tools button").forEach((button) => { button.disabled = value; });
+        $("clearChat").disabled = value;
+        el.cardSelect.disabled = value;
+        updateCharacterDisplay();
+      }
+
+      async function sendMessage() {
+        if (isGenerating) return;
+        hideError();
+        const content = el.messageInput.value;
+        if (!content.trim()) {
+          showToast("先写一句台词或描写吧");
+          el.messageInput.focus();
+          return;
+        }
+        if (!el.apiBase.value.trim() || !el.model.value.trim()) {
+          showError("配置不完整", "请填写 API 地址和模型名称。");
+          return;
+        }
+
+        let url;
+        try {
+          url = endpointURL();
+        } catch (error) {
+          showError("API 地址无效", error.message);
+          return;
+        }
+
+        el.historyLimit.value = clampHistory(el.historyLimit.value);
+        updateActiveCard();
+        persistSettings();
+        messages.push(createMessage("user", content));
+        el.messageInput.value = "";
+        updateCharacterCount();
+        const requestMessages = buildRequestMessages();
+        const assistant = createMessage("assistant", "", { pendingInput: estimateRequestTokens(requestMessages) });
+        messages.push(assistant);
+        renderMessages();
+        setGenerating(true);
+        abortController = new AbortController();
+        stopRequested = false;
+
+        const body = {
+          model: el.model.value,
+          messages: requestMessages,
+          stream: true,
+          stream_options: { include_usage: true }
+        };
+        const headers = { "Content-Type": "application/json" };
+        if (el.apiKey.value) headers.Authorization = `Bearer ${el.apiKey.value}`;
+
+        let usage = null;
+        let interrupted = false;
+        try {
+          const response = await fetch(url, {
+            method: "POST",
+            headers,
+            body: JSON.stringify(body),
+            signal: abortController.signal
+          });
+          if (!response.ok) {
+            const error = await responseError(response);
+            showError(error.title, error.detail);
+            interrupted = true;
+          } else {
+            const contentType = response.headers.get("content-type") || "";
+            if (contentType.includes("application/json")) {
+              usage = await consumeJSON(response, assistant);
+            } else {
+              if (!response.body) throw new Error("浏览器未收到可读取的流式响应");
+              usage = await consumeStream(response, assistant);
+            }
+            if (!assistant.content) throw new Error("服务商返回了空回复；可能是模型不支持该接口或内容被过滤");
+          }
+        } catch (error) {
+          interrupted = true;
+          if (error.name === "AbortError" && stopRequested) {
+            showToast(assistant.content ? "已停止，保留已生成内容" : "已停止生成");
+          } else if (error instanceof TypeError) {
+            showError("连接失败", `无法连接 ${url}\n请检查网络、API 地址和 HTTPS，并确认服务商允许浏览器跨域访问（CORS）。直接双击打开 HTML 时，服务商也必须接受 file:// 页面的请求。\n${error.message}`);
+          } else {
+            showError("生成中断", error.message || "读取流式回复时发生错误。");
+          }
+        } finally {
+          if (assistant.content) {
+            finalizeRound(assistant, usage, interrupted);
+          } else {
+            messages = messages.filter((message) => message.id !== assistant.id);
+            renderMessages();
+          }
+          abortController = null;
+          setGenerating(false);
+          el.messageInput.focus();
+        }
+      }
+
+      function clearChat() {
+        if (isGenerating || !messages.length) {
+          if (!messages.length) showToast("对话已经是空的");
+          return;
+        }
+        if (!window.confirm("确定清空当前全部对话吗？此操作无法撤销，建议先导出文本。")) return;
+        messages = [];
+        totalInput = 0;
+        totalOutput = 0;
+        hasEstimatedUsage = false;
+        hideError();
+        updateTotals();
+        renderMessages();
+        showToast("茶会记录已清空");
+      }
+
+      function exportChat() {
+        if (!messages.length) {
+          showToast("还没有可导出的对话");
+          return;
+        }
+        const lines = [
+          "缪斯茶会 · 对话导出",
+          `导出时间：${new Date().toLocaleString("zh-CN")}`,
+          `角色卡：${el.cardTitle.value || "未命名"}`,
+          `当前角色：${el.roleName.value || "未命名"}`,
+          `模型：${el.model.value}`,
+          "",
+          "========================================",
+          ""
+        ];
+        messages.forEach((message) => {
+          lines.push(`[${message.time.toLocaleString("zh-CN")}] ${message.speaker}`);
+          lines.push(message.content);
+          if (message.usage) lines.push(`（${usageText(message)} tokens）`);
+          lines.push("", "----------------------------------------", "");
+        });
+        lines.push(`累计：输入 ${totalInput} · 输出 ${totalOutput} · 合计 ${totalInput + totalOutput} tokens${hasEstimatedUsage ? "（含估算）" : ""}`);
+        const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/plain;charset=utf-8" });
+        const link = document.createElement("a");
+        const date = new Date().toISOString().slice(0, 10);
+        link.href = URL.createObjectURL(blob);
+        link.download = `缪斯茶会-${el.cardTitle.value.trim() || "OC对话"}-${date}.txt`;
+        document.body.append(link);
+        link.click();
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        showToast("对话已导出为文本");
+      }
+
+      function insertFormat(format) {
+        if (isGenerating) return;
+        const input = el.messageInput;
+        const start = input.selectionStart;
+        const end = input.selectionEnd;
+        const selected = input.value.slice(start, end);
+        const role = el.roleName.value.trim() || "角色名";
+        const formats = {
+          action: { before: "（", after: "）", fallback: "动作描写" },
+          thought: { before: "【心理】", after: "", fallback: "内心活动" },
+          dialogue: { before: "「", after: "」", fallback: "台词" },
+          scene: { before: "【场景】", after: "", fallback: "场景描写" },
+          speaker: { before: `【${role}】`, after: "", fallback: "台词或描写" }
+        };
+        const snippet = formats[format];
+        const inner = selected || snippet.fallback;
+        const replacement = snippet.before + inner + snippet.after;
+        input.setRangeText(replacement, start, end, "end");
+        const innerStart = start + snippet.before.length;
+        input.focus();
+        input.setSelectionRange(innerStart, innerStart + inner.length);
+        updateCharacterCount();
+      }
+
+      function updateCharacterCount() {
+        $("characterCount").textContent = `${el.messageInput.value.length} 字`;
+      }
+
+      el.cardSelect.addEventListener("change", () => {
+        updateActiveCard();
+        activeCardId = el.cardSelect.value;
+        fillCardFields();
+        persistSettings();
+      });
+
+      el.saveCard.addEventListener("click", () => {
+        updateActiveCard();
+        renderCardOptions();
+        persistSettings();
+        showToast("角色卡已保存在此浏览器");
+      });
+
+      el.newCard.addEventListener("click", () => {
+        updateActiveCard();
+        const title = window.prompt("新角色卡名称：", `${el.cardTitle.value || "角色卡"} · 副本`);
+        if (title === null) return;
+        const card = {
+          id: `card-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          title: title.trim() || "未命名角色卡",
+          roleName: el.roleName.value,
+          systemPrompt: el.systemPrompt.value
+        };
+        cards.push(card);
+        activeCardId = card.id;
+        renderCardOptions();
+        fillCardFields();
+        persistSettings();
+        showToast("已创建并切换到新角色卡");
+      });
+
+      el.deleteCard.addEventListener("click", () => {
+        if (cards.length <= 1) {
+          showToast("至少保留一张角色卡");
+          return;
+        }
+        if (!window.confirm(`删除角色卡「${el.cardTitle.value}」？当前对话不会删除。`)) return;
+        cards = cards.filter((card) => card.id !== activeCardId);
+        activeCardId = cards[0].id;
+        renderCardOptions();
+        fillCardFields();
+        persistSettings();
+        showToast("角色卡已删除");
+      });
+
+      [el.cardTitle, el.roleName, el.systemPrompt].forEach((field) => {
+        field.addEventListener("input", () => {
+          updateActiveCard();
+          if (field !== el.systemPrompt) renderCardOptions();
+          updateCharacterDisplay();
+          persistSettings();
+        });
+      });
+
+      [el.apiBase, el.apiKey, el.model, el.continuationHint].forEach((field) => {
+        field.addEventListener("input", persistSettings);
+      });
+
+      el.rememberKey.addEventListener("change", () => {
+        persistSettings();
+        showToast(el.rememberKey.checked ? "API Key 将保存在此浏览器" : "已从此浏览器的保存配置中移除 API Key");
+      });
+
+      el.historyLimit.addEventListener("change", () => {
+        el.historyLimit.value = clampHistory(el.historyLimit.value);
+        persistSettings();
+        updateContextStatus();
+      });
+
+      el.continuationMode.addEventListener("change", () => {
+        el.continuationHint.hidden = !el.continuationMode.checked;
+        persistSettings();
+      });
+
+      el.toggleKey.addEventListener("click", () => {
+        const showing = el.apiKey.type === "text";
+        el.apiKey.type = showing ? "password" : "text";
+        el.toggleKey.textContent = showing ? "显示" : "隐藏";
+        el.toggleKey.setAttribute("aria-label", showing ? "显示 API Key" : "隐藏 API Key");
+      });
+
+      el.messageInput.addEventListener("input", updateCharacterCount);
+      el.messageInput.addEventListener("keydown", (event) => {
+        if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+          event.preventDefault();
+          sendMessage();
+        }
+      });
+      document.querySelectorAll("[data-format]").forEach((button) => {
+        button.addEventListener("click", () => insertFormat(button.dataset.format));
+      });
+      $("sendButton").addEventListener("click", sendMessage);
+      $("stopButton").addEventListener("click", () => {
+        stopRequested = true;
+        if (abortController) abortController.abort();
+      });
+      $("clearChat").addEventListener("click", clearChat);
+      $("exportChat").addEventListener("click", exportChat);
+      $("closeError").addEventListener("click", hideError);
+
+      loadSettings();
+      updateTotals();
+      updateCharacterCount();
+      updateContextStatus();
+    })();
+  </script>
+</body>
+</html>
