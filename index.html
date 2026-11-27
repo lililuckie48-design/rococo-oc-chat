@@ -524,8 +524,8 @@
             </span>
           </label>
           <label class="check-row">
-            <input id="rememberKey" type="checkbox">
-            <span>记住 API Key（仅保存在此浏览器，公共电脑勿开）</span>
+            <input id="rememberKey" type="checkbox" checked>
+            <span>记住 API Key（默认开启，仅保存在此浏览器，公共电脑请取消）</span>
           </label>
           <label class="field">
             <span class="field-label">模型名称</span>
@@ -755,7 +755,7 @@
         el.apiBase.value = typeof saved.apiBase === "string" ? saved.apiBase : el.apiBase.value;
         el.apiProvider.value = Object.prototype.hasOwnProperty.call(providerPresets, saved.apiProvider) ? saved.apiProvider : detectProvider(el.apiBase.value);
         el.model.value = typeof saved.model === "string" ? saved.model : el.model.value;
-        el.rememberKey.checked = saved.rememberKey === true;
+        el.rememberKey.checked = saved.keyPreferenceSet === true ? saved.rememberKey === true : true;
         el.apiKey.value = el.rememberKey.checked && typeof saved.apiKey === "string" ? saved.apiKey : "";
         el.historyLimit.value = clampHistory(saved.historyLimit ?? 30);
         el.continuationMode.checked = saved.continuationMode === true;
@@ -774,6 +774,7 @@
           apiBase: el.apiBase.value,
           apiKey: el.rememberKey.checked ? el.apiKey.value : "",
           rememberKey: el.rememberKey.checked,
+          keyPreferenceSet: true,
           model: el.model.value,
           historyLimit: clampHistory(el.historyLimit.value),
           continuationMode: el.continuationMode.checked,
