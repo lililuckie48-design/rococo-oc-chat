@@ -303,6 +303,25 @@
     .message-delete { padding: 0 3px; color: var(--muted); border: 0; background: transparent; font-size: 10px; }
     .message-delete:hover:not(:disabled) { color: #a05858; text-decoration: underline; }
     .message-check { width: 13px; height: 13px; margin: 0; }
+    .speech-toggle {
+      width: 27px;
+      height: 25px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      color: var(--rose-dark);
+      border: 1px solid var(--gold-light);
+      border-radius: 50% 45% 50% 45%;
+      background: linear-gradient(135deg, #fff, var(--blush));
+      box-shadow: 1px 2px 0 rgba(185,154,91,.12);
+      font-family: Georgia, serif;
+      font-size: 15px;
+      line-height: 1;
+    }
+    .speech-toggle:hover:not(:disabled), .speech-toggle[data-state="playing"], .speech-toggle[data-state="paused"] { color: #fff; background: var(--rose); }
+    .speech-toggle[data-state="loading"] { animation: pulse 1s infinite; }
+    .speech-toggle:disabled { opacity: .4; }
+    #speechMute[aria-pressed="true"] { color: var(--muted); background: rgba(223,234,240,.5); }
 
     .context-strip {
       flex: 0 0 auto;
@@ -535,6 +554,23 @@
         </section>
 
         <section class="settings-section">
+          <h2 class="section-heading"><span class="ornament">♪</span>语音朗读</h2>
+          <p class="hint">只朗读 AI 回复。填写 Azure 配置后使用粤语男声 WanLung；留空或连接失败时使用浏览器语音。不会自动播放。</p>
+          <label class="field">
+            <span class="field-label">Azure Speech Key <small>留空则用浏览器语音</small></span>
+            <span class="input-action">
+              <input id="azureSpeechKey" type="password" spellcheck="false" autocomplete="off" placeholder="你的 Speech 资源密钥">
+              <button id="toggleSpeechKey" type="button" aria-label="显示 Azure Speech Key">显示</button>
+            </span>
+          </label>
+          <label class="field">
+            <span class="field-label">Azure Region <small>例如 eastasia</small></span>
+            <input id="azureSpeechRegion" type="text" value="eastasia" spellcheck="false" autocomplete="off" placeholder="eastasia">
+          </label>
+          <p class="hint">固定使用 zh-HK-WanLungNeural。Key 仅保存在当前浏览器；Azure 合成需联网加载官方 SDK，产生的语音内容会发送给 Azure。</p>
+        </section>
+
+        <section class="settings-section">
           <h2 class="section-heading"><span class="ornament">❦</span>角色卡</h2>
           <label class="field">
             <span class="field-label">切换角色卡 <small>修改自动保存</small></span>
@@ -592,6 +628,7 @@
             </div>
           </div>
           <div class="chat-actions">
+            <button id="speechMute" class="btn small" type="button" aria-pressed="false" title="一键静音；不会自动播放">♪ 朗读开</button>
             <button id="clearChat" class="btn small" type="button">清空对话</button>
             <button id="exportChat" class="btn small" type="button">导出文本</button>
             <button id="backupChat" class="btn small" type="button" title="下载包含全部消息及 token 记录的 JSON 备份">备份 JSON</button>
@@ -661,6 +698,7 @@
       const ids = [
         "apiProvider", "apiBase", "apiKey", "rememberKey", "model", "cardSelect", "cardTitle",
         "saveCard", "newCard", "deleteCard", "toggleKey", "roleName",
+        "azureSpeechKey", "azureSpeechRegion", "toggleSpeechKey",
         "systemPrompt", "historyLimit", "continuationMode",
         "continuationHint", "messageInput"
       ];
@@ -708,6 +746,16 @@
       let streamRenderQueued = false;
       let persistTimer = null;
       let chatStorageFailed = false;
+      let speechSession = 0;
+      let activeSpeechId = null;
+      let speechStatus = "idle";
+      let speechEngine = "";
+      let speechAudio = null;
+      let speechSynthesizer = null;
+      let speechUtterance = null;
+      let speechObjectUrl = "";
+      let speechSdkPromise = null;
+      let speechMuted = false;
       const selectedMessageIds = new Set();
 
       function detectProvider(apiBase) {
@@ -737,6 +785,13 @@
           saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
         } catch (_) {
           showToast("本地配置读取失败，已使用默认设置");
+        }
+        if (saved && typeof saved === "object") {
+          el.azureSpeechKey.value = typeof saved.azureSpeechKey === "string" ? saved.azureSpeechKey : "";
+          el.azureSpeechRegion.value = typeof saved.azureSpeechRegion === "string" && saved.azureSpeechRegion.trim()
+            ? saved.azureSpeechRegion
+            : "eastasia";
+          speechMuted = saved.speechMuted === true;
         }
         if (!saved || typeof saved !== "object") {
           renderCardOptions();
@@ -779,6 +834,9 @@
           historyLimit: clampHistory(el.historyLimit.value),
           continuationMode: el.continuationMode.checked,
           continuationHint: el.continuationHint.value,
+          azureSpeechKey: el.azureSpeechKey.value,
+          azureSpeechRegion: el.azureSpeechRegion.value,
+          speechMuted,
           activeCardId,
           cards
         };
@@ -1077,6 +1135,292 @@
         return `${estimate}本轮 输入 ${input} · 输出 ${output} · 累计 ${cumulativeAfter}${state}`;
       }
 
+      function isStreamingMessage(message) {
+        return isGenerating && message.role === "assistant" && !message.usage && messages[messages.length - 1]?.id === message.id;
+      }
+
+      function updateSpeechButtons() {
+        const muteButton = $("speechMute");
+        muteButton.textContent = speechMuted ? "♩ 已静音" : "♪ 朗读开";
+        muteButton.setAttribute("aria-pressed", String(speechMuted));
+        muteButton.title = speechMuted ? "取消静音（不会自动恢复播放）" : "立即静音并停止当前朗读";
+        messageList.querySelectorAll(".speech-toggle").forEach((button) => {
+          const message = messages.find((item) => item.id === button.dataset.speechId);
+          const active = activeSpeechId === button.dataset.speechId;
+          const state = active ? speechStatus : "idle";
+          const labels = {
+            idle: "♪",
+            loading: "×",
+            playing: "Ⅱ",
+            paused: "♪"
+          };
+          button.textContent = labels[state];
+          button.dataset.state = state;
+          button.disabled = speechMuted || !message?.content.trim() || isStreamingMessage(message);
+          button.setAttribute("aria-pressed", String(active && state !== "idle"));
+          button.setAttribute("aria-label", state === "loading" ? "取消语音合成" : state === "playing" ? "暂停朗读" : state === "paused" ? "继续朗读" : `朗读${message?.speaker || "AI"}的这条回复`);
+          button.title = state === "loading" ? "取消合成" : state === "playing" ? "暂停" : state === "paused" ? "继续" : "朗读这条 AI 回复";
+        });
+      }
+
+      function closeSynthesizer(synthesizer) {
+        if (!synthesizer) return;
+        try { synthesizer.close(); } catch (_) {}
+      }
+
+      function stopSpeech() {
+        speechSession += 1;
+        const synthesizer = speechSynthesizer;
+        speechSynthesizer = null;
+        closeSynthesizer(synthesizer);
+        if (speechAudio) {
+          speechAudio.pause();
+          speechAudio.removeAttribute("src");
+          speechAudio.load();
+          speechAudio = null;
+        }
+        if (speechObjectUrl) {
+          URL.revokeObjectURL(speechObjectUrl);
+          speechObjectUrl = "";
+        }
+        if (speechUtterance && "speechSynthesis" in window) window.speechSynthesis.cancel();
+        speechUtterance = null;
+        activeSpeechId = null;
+        speechStatus = "idle";
+        speechEngine = "";
+        updateSpeechButtons();
+      }
+
+      function loadSpeechSdk() {
+        if (window.SpeechSDK) return Promise.resolve(window.SpeechSDK);
+        if (speechSdkPromise) return speechSdkPromise;
+        speechSdkPromise = new Promise((resolve, reject) => {
+          const script = document.createElement("script");
+          script.id = "azureSpeechSdk";
+          script.src = "https://aka.ms/csspeech/jsbrowserpackager.js";
+          let settled = false;
+          const timer = setTimeout(() => {
+            if (settled) return;
+            settled = true;
+            script.remove();
+            reject(new Error("Azure Speech SDK 加载超时"));
+          }, 10000);
+          script.onload = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (window.SpeechSDK) resolve(window.SpeechSDK);
+            else reject(new Error("Azure Speech SDK 未正确初始化"));
+          };
+          script.onerror = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            script.remove();
+            reject(new Error("Azure Speech SDK 加载失败，请检查网络"));
+          };
+          document.head.append(script);
+        });
+        speechSdkPromise.catch(() => { speechSdkPromise = null; });
+        return speechSdkPromise;
+      }
+
+      async function synthesizeAzure(text, session) {
+        const sdk = await loadSpeechSdk();
+        if (session !== speechSession || speechMuted) return null;
+        const region = el.azureSpeechRegion.value.trim() || "eastasia";
+        const config = sdk.SpeechConfig.fromSubscription(el.azureSpeechKey.value.trim(), region);
+        config.speechSynthesisLanguage = "zh-HK";
+        config.speechSynthesisVoiceName = "zh-HK-WanLungNeural";
+        config.speechSynthesisOutputFormat = sdk.SpeechSynthesisOutputFormat.Audio16Khz32KBitRateMonoMp3;
+        const synthesizer = new sdk.SpeechSynthesizer(config, null);
+        speechSynthesizer = synthesizer;
+        return new Promise((resolve, reject) => {
+          let settled = false;
+          const finish = (callback, value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            if (speechSynthesizer === synthesizer) speechSynthesizer = null;
+            closeSynthesizer(synthesizer);
+            try { config.close(); } catch (_) {}
+            callback(value);
+          };
+          const timer = setTimeout(() => finish(reject, new Error("Azure 语音合成超时")), 45000);
+          synthesizer.speakTextAsync(
+            text,
+            (result) => {
+                if (result?.reason === sdk.ResultReason.SynthesizingAudioCompleted && result.audioData?.byteLength) {
+                  finish(resolve, result.audioData);
+                } else {
+                  finish(reject, new Error(result?.errorDetails || `Azure 未能合成语音（状态 ${result?.reason ?? "未知"}）`));
+                }
+                try { result?.close(); } catch (_) {}
+            },
+            (error) => finish(reject, new Error(String(error || "Azure 语音合成失败")))
+          );
+        });
+      }
+
+      function readableText(message) {
+        return splitSpeakerParts(message.content)
+          .map((part) => part.text)
+          .join("\n")
+          .replace(/\*\*/g, "")
+          .trim();
+      }
+
+      function chooseBrowserVoice() {
+        const voices = window.speechSynthesis.getVoices();
+        const cantonese = voices.filter((voice) =>
+          /^(zh-hk|yue)(-|$)/i.test(voice.lang.replace("_", "-")) || /cantonese|粤语|粵語|hong kong|wanlung/i.test(voice.name)
+        );
+        return cantonese.find((voice) => /wanlung/i.test(voice.name)) || cantonese[0] || null;
+      }
+
+      function startBrowserSpeech(message, text, notice = "") {
+        stopSpeech();
+        if (speechMuted) return;
+        if (!("speechSynthesis" in window) || typeof SpeechSynthesisUtterance === "undefined") {
+          showError("无法朗读", "此浏览器不支持 Web Speech。请使用新版 Chrome、Edge 或 Safari，或填写 Azure Speech 配置后重试。");
+          return;
+        }
+        if (notice) showToast(notice);
+        const session = ++speechSession;
+        activeSpeechId = message.id;
+        speechStatus = "loading";
+        speechEngine = "browser";
+        const utterance = new SpeechSynthesisUtterance(text);
+        speechUtterance = utterance;
+        const voice = chooseBrowserVoice();
+        if (voice) utterance.voice = voice;
+        utterance.lang = voice?.lang || "zh-HK";
+        utterance.rate = 1;
+        utterance.onstart = () => {
+          if (session !== speechSession) return;
+          speechStatus = "playing";
+          updateSpeechButtons();
+        };
+        utterance.onpause = () => {
+          if (session !== speechSession) return;
+          speechStatus = "paused";
+          updateSpeechButtons();
+        };
+        utterance.onresume = () => {
+          if (session !== speechSession) return;
+          speechStatus = "playing";
+          updateSpeechButtons();
+        };
+        utterance.onend = () => {
+          if (session === speechSession) stopSpeech();
+        };
+        utterance.onerror = (event) => {
+          if (session !== speechSession) return;
+          stopSpeech();
+          showError("浏览器语音朗读失败", `错误类型：${event.error || "未知"}\n请确认系统已安装粤语语音包，或填写 Azure Speech 配置后重试。`);
+        };
+        if (!voice) showToast("未找到粤语声库，将尝试系统默认声音");
+        updateSpeechButtons();
+        try {
+          window.speechSynthesis.speak(utterance);
+        } catch (error) {
+          stopSpeech();
+          showError("浏览器语音朗读失败", error.message || "浏览器无法启动语音朗读。");
+        }
+      }
+
+      function fallbackToBrowser(message, text, error) {
+        if (speechMuted) return;
+        const detail = error?.message || String(error || "连接失败");
+        startBrowserSpeech(message, text, `Azure 不可用，已改用浏览器语音：${detail.slice(0, 80)}`);
+      }
+
+      function playAzureAudio(message, text, audioData, session) {
+        const blob = new Blob([audioData], { type: "audio/mpeg" });
+        speechObjectUrl = URL.createObjectURL(blob);
+        const audio = new Audio(speechObjectUrl);
+        speechAudio = audio;
+        audio.onplay = () => {
+          if (session !== speechSession) return;
+          speechStatus = "playing";
+          updateSpeechButtons();
+        };
+        audio.onpause = () => {
+          if (session !== speechSession || speechStatus !== "playing") return;
+          speechStatus = "paused";
+          updateSpeechButtons();
+        };
+        audio.onended = () => {
+          if (session === speechSession) stopSpeech();
+        };
+        audio.onerror = () => {
+          if (session !== speechSession) return;
+          fallbackToBrowser(message, text, new Error("浏览器无法播放 Azure 返回的音频"));
+        };
+        audio.play().catch((error) => {
+          if (session === speechSession) fallbackToBrowser(message, text, error);
+        });
+      }
+
+      async function startSpeech(message) {
+        stopSpeech();
+        const text = readableText(message);
+        if (!text) {
+          showToast("这条回复没有可朗读的文字");
+          return;
+        }
+        if (!el.azureSpeechKey.value.trim()) {
+          startBrowserSpeech(message, text);
+          return;
+        }
+        const session = ++speechSession;
+        activeSpeechId = message.id;
+        speechStatus = "loading";
+        speechEngine = "azure";
+        updateSpeechButtons();
+        try {
+          const audioData = await synthesizeAzure(text, session);
+          if (!audioData || session !== speechSession || speechMuted) return;
+          playAzureAudio(message, text, audioData, session);
+        } catch (error) {
+          if (session !== speechSession || speechMuted) return;
+          fallbackToBrowser(message, text, error);
+        }
+      }
+
+      function toggleSpeech(messageId) {
+        if (speechMuted) {
+          showToast("当前已静音，先点上方“已静音”取消");
+          return;
+        }
+        const message = messages.find((item) => item.id === messageId && item.role === "assistant");
+        if (!message || isStreamingMessage(message)) return;
+        if (activeSpeechId === messageId) {
+          if (speechStatus === "loading") {
+            stopSpeech();
+            showToast("已取消朗读");
+            return;
+          }
+          if (speechEngine === "azure" && speechAudio) {
+            if (speechAudio.paused) speechAudio.play().catch((error) => showError("无法继续朗读", error.message));
+            else speechAudio.pause();
+            return;
+          }
+          if (speechEngine === "browser") {
+            if (speechStatus === "paused") {
+              window.speechSynthesis.resume();
+              speechStatus = "playing";
+            } else {
+              window.speechSynthesis.pause();
+              speechStatus = "paused";
+            }
+            updateSpeechButtons();
+            return;
+          }
+        }
+        startSpeech(message);
+      }
+
       function renderMessages() {
         messageList.querySelectorAll(".message").forEach((node) => node.remove());
         $("emptyState").hidden = messages.length > 0;
@@ -1106,7 +1450,17 @@
           deleteButton.disabled = isGenerating;
           deleteButton.textContent = "删除";
           deleteButton.setAttribute("aria-label", `删除${message.speaker}的这条消息`);
-          meta.append(check, speaker, time, deleteButton);
+          meta.append(check, speaker, time);
+          if (message.role === "assistant") {
+            const speechButton = document.createElement("button");
+            speechButton.type = "button";
+            speechButton.className = "speech-toggle";
+            speechButton.dataset.speechId = message.id;
+            speechButton.dataset.state = "idle";
+            speechButton.textContent = "♪";
+            meta.append(speechButton);
+          }
+          meta.append(deleteButton);
 
           const bubble = document.createElement("div");
           bubble.className = "bubble";
@@ -1143,6 +1497,7 @@
         messageList.querySelectorAll(".message-check, .message-delete").forEach((control) => {
           control.disabled = isGenerating;
         });
+        updateSpeechButtons();
       }
 
       function updateStreamingMessage(message) {
@@ -1357,6 +1712,7 @@
         el.historyLimit.value = clampHistory(el.historyLimit.value);
         updateActiveCard();
         persistSettings();
+        stopSpeech();
         messages.push(createMessage("user", content));
         el.messageInput.value = "";
         updateCharacterCount();
@@ -1429,6 +1785,7 @@
         const idsToDelete = new Set(ids.filter((id) => messages.some((message) => message.id === id)));
         if (!idsToDelete.size) return;
         if (!window.confirm(`确定删除 ${idsToDelete.size} 条消息吗？此操作无法撤销，建议先备份。`)) return;
+        if (idsToDelete.has(activeSpeechId)) stopSpeech();
         messages = messages.filter((message) => !idsToDelete.has(message.id));
         idsToDelete.forEach((id) => selectedMessageIds.delete(id));
         recalculateTotals();
@@ -1443,6 +1800,7 @@
           return;
         }
         if (!window.confirm("确定清空当前全部对话吗？此操作无法撤销，建议先备份 JSON。")) return;
+        stopSpeech();
         messages = [];
         selectedMessageIds.clear();
         hideError();
@@ -1518,6 +1876,7 @@
             throw new Error("备份中没有可识别的有效消息，当前对话未被修改。");
           }
           if (messages.length && !window.confirm(`导入将用备份中的 ${restored.messages.length} 条消息替换当前 ${messages.length} 条对话，且无法撤销。建议先备份当前对话。确定继续吗？`)) return;
+          stopSpeech();
           messages = restored.messages;
           selectedMessageIds.clear();
           hideError();
@@ -1627,6 +1986,27 @@
       [el.apiKey, el.model, el.continuationHint].forEach((field) => {
         field.addEventListener("input", persistSettings);
       });
+      [el.azureSpeechKey, el.azureSpeechRegion].forEach((field) => {
+        field.addEventListener("input", () => {
+          if (speechEngine === "azure") stopSpeech();
+          persistSettings();
+        });
+      });
+
+      $("speechMute").addEventListener("click", () => {
+        speechMuted = !speechMuted;
+        if (speechMuted) stopSpeech();
+        else updateSpeechButtons();
+        persistSettings();
+        showToast(speechMuted ? "已静音并停止朗读" : "已取消静音，点消息旁的音符即可朗读");
+      });
+
+      el.toggleSpeechKey.addEventListener("click", () => {
+        const showing = el.azureSpeechKey.type === "text";
+        el.azureSpeechKey.type = showing ? "password" : "text";
+        el.toggleSpeechKey.textContent = showing ? "显示" : "隐藏";
+        el.toggleSpeechKey.setAttribute("aria-label", showing ? "显示 Azure Speech Key" : "隐藏 Azure Speech Key");
+      });
 
       el.rememberKey.addEventListener("change", () => {
         persistSettings();
@@ -1674,6 +2054,11 @@
         updateSelectionUI();
       });
       messageList.addEventListener("click", (event) => {
+        const speechButton = event.target.closest(".speech-toggle");
+        if (speechButton) {
+          toggleSpeech(speechButton.dataset.speechId);
+          return;
+        }
         const button = event.target.closest(".message-delete");
         if (button) deleteMessages([button.dataset.deleteId]);
       });
@@ -1695,7 +2080,10 @@
       $("importFile").addEventListener("change", importChatFile);
       $("closeError").addEventListener("click", hideError);
       window.addEventListener("beforeunload", persistChat);
-      window.addEventListener("pagehide", persistChat);
+      window.addEventListener("pagehide", () => {
+        stopSpeech();
+        persistChat();
+      });
 
       loadSettings();
       loadChat();
